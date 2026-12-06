@@ -13,6 +13,14 @@ repeat: where the vectors cross, a red crosshair marks the likely transmitter.
   clockwise / counter-clockwise lag cancellation, weighted least-squares fixes with error ellipses.
 - The app runs and previews with no dongle attached; a simulation mode is always captioned SIMULATED.
 
+## Screenshots
+
+All three show **simulated** data (a virtual transmitter, captioned SIMULATED in the app): no real signal was measured.
+
+| Saved vectors and a fix | Measurement detail, day | Measurement detail, night |
+|---|---|---|
+| <img src="docs/map-day.png" width="260"> | <img src="docs/point-day.png" width="260"> | <img src="docs/point-night.png" width="260"> |
+
 Kotlin, framework Views only, no dependencies. Android 8.0+ (minSdk 26).
 
 ## Build
