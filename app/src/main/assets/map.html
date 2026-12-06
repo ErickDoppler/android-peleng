@@ -1,0 +1,145 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="maplibre-gl.css">
+<style>
+  html, body, #map { margin: 0; padding: 0; height: 100%; width: 100%; background: #0b0d10; overflow: hidden; }
+  .maplibregl-ctrl-attrib { font-size: 9px; opacity: .7; }
+  .maplibregl-ctrl-bottom-right { bottom: 70px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script src="maplibre-gl.js"></script>
+<script>
+var PEL = (function () {
+  var STYLES = {
+    day: 'https://tiles.openfreemap.org/styles/liberty',
+    night: 'https://tiles.openfreemap.org/styles/dark'
+  };
+  var SRC = ['saved', 'fan', 'cross', 'me'];
+  var EMPTY = { type: 'FeatureCollection', features: [] };
+  var map = null, DATA = {}, isNight = true, userMoved = false, camTimer = null, brgPending = false;
+
+  function xhair(kind) {
+    var s = kind === 'fix' ? 56 : 44, c = document.createElement('canvas');
+    c.width = c.height = s * 2;
+    var g = c.getContext('2d');
+    g.scale(2, 2);
+    var m = s / 2, r = kind === 'fix' ? 12 : 9;
+    function draw(col, w) {
+      g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round';
+      g.beginPath(); g.arc(m, m, r, 0, Math.PI * 2); g.stroke();
+      g.beginPath();
+      g.moveTo(m - r - 7, m); g.lineTo(m - 3, m);
+      g.moveTo(m + 3, m); g.lineTo(m + r + 7, m);
+      g.moveTo(m, m - r - 7); g.lineTo(m, m - 3);
+      g.moveTo(m, m + 3); g.lineTo(m, m + r + 7);
+      g.stroke();
+    }
+    draw('rgba(255,255,255,0.95)', 5);
+    draw('#ff1f3d', 2.4);
+    g.fillStyle = '#ff1f3d';
+    g.beginPath(); g.arc(m, m, 2.6, 0, Math.PI * 2); g.fill();
+    return g.getImageData(0, 0, s * 2, s * 2);
+  }
+
+  function addAll() {
+    if (!map.hasImage('xhair')) map.addImage('xhair', xhair('xhair'), { pixelRatio: 2 });
+    if (!map.hasImage('fix')) map.addImage('fix', xhair('fix'), { pixelRatio: 2 });
+    SRC.forEach(function (n) {
+      if (!map.getSource(n)) map.addSource(n, { type: 'geojson', data: DATA[n] || EMPTY });
+    });
+    var poly = ['==', ['geometry-type'], 'Polygon'];
+    var pt = ['==', ['geometry-type'], 'Point'];
+    var ln = ['==', ['geometry-type'], 'LineString'];
+    map.addLayer({ id: 'fix-fill', type: 'fill', source: 'cross', filter: poly,
+      paint: { 'fill-color': '#ff1f3d', 'fill-opacity': 0.13 } });
+    map.addLayer({ id: 'fix-line', type: 'line', source: 'cross', filter: poly,
+      paint: { 'line-color': '#ff1f3d', 'line-width': 1.4, 'line-dasharray': [2, 2] } });
+    map.addLayer({ id: 'fan-glow', type: 'line', source: 'fan', filter: ['==', ['get', 'g'], 1],
+      layout: { 'line-cap': 'round' },
+      paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'], 'line-blur': 2 } });
+    map.addLayer({ id: 'fan', type: 'line', source: 'fan', filter: ['!=', ['get', 'g'], 1],
+      layout: { 'line-cap': 'round', 'line-sort-key': ['get', 'z'] },
+      paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['get', 'o'] } });
+    map.addLayer({ id: 'saved-hit', type: 'line', source: 'saved', filter: ln,
+      layout: { 'line-cap': 'round' },
+      paint: { 'line-color': '#000000', 'line-width': 34, 'line-opacity': 0.01 } });
+    map.addLayer({ id: 'saved-line', type: 'line', source: 'saved', filter: ln,
+      layout: { 'line-cap': 'round' },
+      paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': 0.95 } });
+    map.addLayer({ id: 'saved-org', type: 'circle', source: 'saved', filter: pt,
+      paint: { 'circle-radius': 5, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } });
+    map.addLayer({ id: 'cross-sym', type: 'symbol', source: 'cross', filter: pt,
+      layout: { 'icon-image': ['get', 'k'], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+    map.addLayer({ id: 'me-aim', type: 'line', source: 'me', filter: ln,
+      paint: { 'line-color': '#2fa7ff', 'line-width': 2.2, 'line-dasharray': [2, 2] } });
+    map.addLayer({ id: 'sim-dot', type: 'circle', source: 'me', filter: ['==', ['get', 'k'], 'sim'],
+      paint: { 'circle-radius': 9, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#c79bff', 'circle-stroke-width': 2 } });
+    map.addLayer({ id: 'me-dot', type: 'circle', source: 'me', filter: ['==', ['get', 'k'], 'me'],
+      paint: { 'circle-radius': 7, 'circle-color': '#2fa7ff', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 } });
+  }
+
+  function sendCam() {
+    var c = map.getCenter();
+    Android.onCamera(c.lat, c.lng, map.getZoom(), map.getBearing());
+  }
+
+  function init(lat, lon, zoom, bearing, night) {
+    isNight = night;
+    map = new maplibregl.Map({
+      container: 'map', style: STYLES[night ? 'night' : 'day'],
+      center: [lon, lat], zoom: zoom, bearing: bearing, pitch: 0, maxPitch: 0,
+      pitchWithRotate: false, attributionControl: false, fadeDuration: 0, maxZoom: 19
+    });
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+    map.touchPitch.disable();
+    map.on('style.load', addAll);
+    map.on('click', function (e) {
+      var f = map.getLayer('saved-hit') ? map.queryRenderedFeatures(e.point, { layers: ['saved-hit'] }) : [];
+      if (f.length) Android.onLine(f[0].properties.id); else Android.onMap();
+    });
+    map.on('rotate', function () {
+      if (brgPending) return;
+      brgPending = true;
+      requestAnimationFrame(function () { brgPending = false; Android.onBearing(map.getBearing()); });
+    });
+    map.on('movestart', function (e) { if (e.originalEvent) Android.onUserMove(); });
+    map.on('moveend', function () {
+      Android.onBearing(map.getBearing());
+      clearTimeout(camTimer); camTimer = setTimeout(sendCam, 400);
+    });
+    map.on('move', function () { clearTimeout(camTimer); camTimer = setTimeout(sendCam, 700); });
+    map.on('error', function () { /* offline tiles are fine */ });
+    function fit() { map.resize(); }
+    window.addEventListener('resize', fit);
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(document.getElementById('map'));
+    setTimeout(fit, 300); setTimeout(fit, 1200);
+    Android.onReady();
+  }
+
+  return {
+    init: init,
+    set: function (name, fc) {
+      DATA[name] = fc;
+      if (map && map.getSource(name)) map.getSource(name).setData(fc);
+    },
+    night: function (n) {
+      if (n === isNight || !map) { isNight = n; return; }
+      isNight = n;
+      map.setStyle(STYLES[n ? 'night' : 'day']);
+    },
+    fly: function (lat, lon, zoom) {
+      map.easeTo({ center: [lon, lat], zoom: zoom, duration: 700 });
+    },
+    bearing: function (b, ms) { map.easeTo({ bearing: b, duration: ms }); },
+    north: function () { map.easeTo({ bearing: 0, duration: 400 }); },
+    fit: function (w, s, e, n) { map.fitBounds([[w, s], [e, n]], { padding: 80, duration: 700, maxZoom: 15 }); }
+  };
+})();
+</script>
+</body>
+</html>

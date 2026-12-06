@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#070B14" android:pathData="M0,0h108v108h-108z" />
+    <!-- faint map grid -->
+    <path
+        android:strokeColor="#16324A"
+        android:strokeWidth="0.8"
+        android:pathData="M18,0V108M36,0V108M54,0V108M72,0V108M90,0V108M0,18H108M0,36H108M0,54H108M0,72H108M0,90H108" />
+    <!-- vignette corners -->
+    <path android:fillColor="#00000066" android:pathData="M0,0h22l-22,22z M108,0v22l-22,-22z M0,108v-22l22,22z M108,108h-22l22,-22z" />
+</vector>
